@@ -1,0 +1,641 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AI 감정 기반 책 추천</title>
+  <style>
+    body {
+      font-family: 'Pretendard', sans-serif;
+      background-color: #f8f8f8;
+      color: #333;
+      text-align: center;
+      padding: 40px 20px;
+      transition: opacity 0.8s ease;
+    }
+    h1 { font-size: 28px; margin-bottom: 30px; }
+
+      .emotion-btn {
+      display: inline-block;
+      margin: 8px;
+      padding: 14px 24px;
+      border: none;
+      border-radius: 12px;
+      font-size: 18px;
+      color: white;
+      cursor: pointer;
+      transition: transform 0.2s, opacity 0.3s;
+    }
+    .emotion-btn:hover { transform: scale(1.05); opacity: 0.9; }
+
+    /* ✅ 감정 버튼 비활성화 시 불투명 + 흐림 효과 */
+.emotion-btn.disabled,
+.emotion-btn[disabled] {
+  opacity: 0.45 !important;
+  filter: grayscale(20%) brightness(0.95);
+  transform: none !important;
+  cursor: not-allowed;
+  pointer-events: none !important;
+  transition: opacity 0.3s ease, filter 0.3s ease;
+}
+.emotion-btn.disabled:hover,
+.emotion-btn[disabled]:hover {
+  transform: none;
+  opacity: 0.45 !important;
+  filter: grayscale(20%) brightness(0.95);
+}
+    #result { margin-top: 40px; display: grid; gap: 20px; justify-content: center; }
+
+    .cat-img {
+      display: block;
+      margin: -20px auto;
+      opacity: 0;
+      transform: translateY(10px) scale(0.98);
+      pointer-events: none;
+      transition: opacity 0.6s ease, transform 0.6s ease, margin 0.3s ease;
+      height: 0;
+    }
+    .cat-img.show {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+      pointer-events: auto;
+      margin: 24px auto 0;
+      height: auto;
+    }
+
+    .cat-empathy {
+      display: block;
+      margin: 0 auto;
+      opacity: 0;
+      transform: translateY(6px) scale(0.98);
+      pointer-events: none;
+      transition: opacity 0.6s ease, transform 0.6s ease, margin 0.3s ease;
+      height: 0;
+    }
+    .cat-empathy.show {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+      pointer-events: auto;
+      margin: 24px auto 1px;
+      height: auto;
+      width: 180px;
+    }
+
+    .fade-in { opacity: 0; animation: fadeInSmooth 1.2s ease forwards; }
+    @keyframes fadeInSmooth {
+      from { opacity: 0; transform: translateY(10px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .comfort {
+      font-size: 15px; color: #444; background: #f3f3f3;
+      padding: 14px; border-radius: 12px; width: 340px; line-height: 1.6;
+      white-space: pre-wrap; box-shadow: 0 4px 10px rgba(0,0,0,0.08);
+      margin: 0 auto; text-align: left; opacity: 0; transform: translateY(10px);
+      transition: opacity 0.4s ease, transform 0.4s ease;
+    }
+    .comfort.show { opacity: 1; transform: translateY(0); }
+
+    .thinking::after {
+      content: ""; display: inline-block; width: 1ch; text-align: left;
+      animation: dots 1.5s steps(4, end) infinite;
+    }
+    @keyframes dots {
+      0%, 20% { content: ""; }
+      40% { content: "."; }
+      60% { content: ".."; }
+      80%, 100% { content: "..."; }
+    }
+
+    .recommend-msg-top, .recommend-msg-bottom {
+      font-size: 16px; color: #444; opacity: 0; transform: translateY(10px);
+      transition: opacity 0.6s ease, transform 0.6s ease;
+    }
+    .recommend-msg-top { margin-top: 12px; margin-bottom: -8px; }
+    .recommend-msg-bottom { margin-top: 10px; }
+    .recommend-msg-top.show, .recommend-msg-bottom.show { opacity: 1; transform: translateY(0); }
+
+    .book-card {
+      background: #fff; padding: 20px; border-radius: 14px; width: 300px; text-align: left;
+      box-shadow: 0 4px 10px rgba(0,0,0,0.08); transition: transform 0.3s ease, opacity 0.6s ease;
+      margin: 12px auto 0; opacity: 0; transform: translateY(10px);
+    }
+    .book-card.show { opacity: 1; transform: translateY(0); }
+
+    .book-title { font-size: 20px; font-weight: bold; color: #222; margin-bottom: 6px; }
+    .book-author { font-size: 15px; color: #666; margin-bottom: 12px; }
+    .book-rec { font-size: 15px; line-height: 1.5; margin-bottom: 16px; }
+
+    .arrow-down { width: 36px; height: 36px; margin: 8px auto 0; animation: float 1.8s ease-in-out infinite; }
+    @keyframes float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(8px); } }
+
+    .popup {
+      position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+      background: rgba(0,0,0,0.45); display: flex; align-items: center; justify-content: center;
+      visibility: hidden; opacity: 0; transition: all 0.3s ease; z-index: 999;
+    }
+    .popup.show { visibility: visible; opacity: 1; }
+.popup-content {
+  background: rgba(20,20,20,0.9); /* 살짝 투명한 어두운 배경 */
+  color: #fff;
+  padding: 26px 34px;
+  border-radius: 14px;
+  text-align: center;
+  box-shadow: 0 6px 16px rgba(0,0,0,0.3);
+  max-width: 320px;
+  animation: fadeIn 0.4s ease;
+}
+.popup-content p {
+  font-size: 16px;
+  color: #fff;         /* ✅ 글씨를 흰색으로 */
+  line-height: 1.6;
+  margin: 0;
+}
+
+    body.dark { background-color: #1c1c1e; color: #f5f5f7; }
+    body.dark .comfort { background: #2c2c2e; color: #e6e6e7; }
+    body.dark .book-card { background: #2c2c2e; color: #e6e6e7; }
+    body.dark .book-title { color: #fff; }
+    body.dark .book-author { color: #bdbdbd; }
+    body.dark .recommend-msg-top, body.dark .recommend-msg-bottom { color: #d0d0d0; }
+    body.dark .popup-content p { color: #fff; }
+
+    /* ✅ 관리자 버튼 (톱니바퀴 모양) */
+    .admin-btn {
+      position: fixed;
+      top: 12px;
+      right: 12px;
+      background: #444;
+      color: #fff;
+      border: none;
+      border-radius: 50%;
+      width: 40px;
+      height: 40px;
+      font-size: 20px;
+      cursor: pointer;
+      z-index: 1100;
+      transition: background 0.3s, transform 0.2s;
+    }
+    .admin-btn:hover { background: #666; transform: rotate(30deg); }
+
+    /* ✅ 관리자 패널 */
+    .admin-panel {
+      position: fixed;
+      top: 60px;
+      right: 12px;
+      background: #fff;
+      border-radius: 10px;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.2);
+      padding: 16px 18px;
+      display: none;
+      z-index: 1100;
+      text-align: left;
+    }
+    body.dark .admin-panel { background: #2c2c2e; color: #fff; }
+    .admin-panel.show { display: block; }
+    .admin-panel button {
+      display: block;
+      width: 100%;
+      margin: 6px 0;
+      padding: 8px;
+      border: none;
+      border-radius: 8px;
+      background: #e9e9ea;
+      cursor: pointer;
+      font-size: 14px;
+    }
+    body.dark .admin-panel button { background: #3a3a3c; color: #fff; }
+    .admin-panel button:hover { opacity: 0.8; }
+/* ✅ 감정 새로고침 버튼 스타일 */
+.refresh-btn {
+  display: inline-block;
+  margin-bottom: 18px;
+  padding: 10px 22px;
+  font-size: 16px;
+  border: none;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #74b9ff, #0984e3);
+  color: white;
+  cursor: pointer;
+  box-shadow: 0 3px 8px rgba(0,0,0,0.15);
+  transition: transform 0.25s ease, opacity 0.25s ease;
+}
+.refresh-btn:hover {
+  transform: scale(1.05);
+  opacity: 0.9;
+}
+.refresh-btn:active {
+  transform: scale(0.96);
+}
+
+  </style>
+</head>
+<body>
+  <button class="admin-btn" id="adminBtn">⚙️</button>
+  <div class="admin-panel" id="adminPanel"></div>
+
+  <h1>오늘, 어떤 감정을 느끼고 계신가요?💛 <br>책냥이가 책을 추천해드릴게요.</h1>
+<button id="refreshEmotions" class="refresh-btn">🔄기분 전환하기</button>
+  <div id="emotions"></div>
+
+  <img src="mannyang1.gif" id="cat-wait" class="cat-img show">
+  <div id="result"></div>
+
+  <div id="popup" class="popup">
+    <div class="popup-content">
+      <p>슬픔을 느끼는 당신에게 작은 위로의 선물🎁을 전해드리고 싶어요.<br>직원에게 문의해주세요😊🥰.</p>
+    </div>
+  </div>
+
+  <!-- ✅ 관리자 모드 + 랜덤 감정 버튼 생성 -->
+<script>
+(function(){
+  const adminBtn = document.getElementById("adminBtn");
+  const adminPanel = document.getElementById("adminPanel");
+  const refreshBtn = document.getElementById("refreshEmotions"); // 👈 새로고침 버튼
+
+  // ✅ 감정 20개 확장
+  const emotionList = [
+    "기쁨","슬픔","소심","까칠","버럭","설렘",
+    "피곤","평온","불안","감사","무기력","사색",
+    "분노","우울","후회","외로움","흥분","그리움","놀람","혼란"
+  ];
+  const emotionColors = [
+    "#FFD43B","#4B8BF5","#7E57C2","#43A047","#E53935","#F48FB1",
+    "#8D6E63","#80CBC4","#FF7043","#81C784","#BDBDBD","#A1887F",
+    "#C62828","#5C6BC0","#FFB74D","#EC407A","#90A4AE","#BA68C8",
+    "#4DD0E1","#9CCC65"
+  ];
+
+  let counts = JSON.parse(localStorage.getItem("emotionCounts") || "{}");
+  emotionList.forEach(e => { if (!counts[e]) counts[e] = 0; });
+
+  const emotionContainer = document.getElementById("emotions");
+
+  // ✅ 감정 버튼 생성 함수
+  function createRandomEmotions() {
+    emotionContainer.innerHTML = ""; // 기존 버튼 제거
+    const randomFive = emotionList
+      .map((emotion, i) => ({ emotion, color: emotionColors[i] }))
+      .sort(() => 0.5 - Math.random())
+      .slice(0, 5);
+
+    // 파도타기 효과를 위해 각 버튼에 딜레이 부여
+    randomFive.forEach(({ emotion, color }, idx) => {
+      const btn = document.createElement("button");
+      btn.className = "emotion-btn";
+      btn.textContent = emotion;
+      btn.style.background = color;
+      btn.dataset.emotion = emotion;
+      btn.style.opacity = "0";
+      btn.style.transform = "translateY(20px)";
+      emotionContainer.appendChild(btn);
+
+      setTimeout(() => {
+        btn.style.transition = "opacity 0.4s ease, transform 0.4s ease";
+        btn.style.opacity = "1";
+        btn.style.transform = "translateY(0)";
+      }, idx * 100); // wave-like delay
+    });
+  }
+
+  createRandomEmotions(); // 초기 1회 생성
+
+  // ✅ 새로고침 버튼 클릭 시 파도타기 재생성
+  refreshBtn.addEventListener("click", () => {
+    const buttons = [...emotionContainer.children];
+    buttons.forEach((btn, i) => {
+      setTimeout(() => {
+        btn.style.transition = "opacity 0.3s ease, transform 0.3s ease";
+        btn.style.opacity = "0";
+        btn.style.transform = "translateY(-20px)";
+      }, i * 80);
+    });
+
+    // 모두 사라진 뒤 새로 생성
+    setTimeout(() => createRandomEmotions(), buttons.length * 80 + 300);
+  });
+
+  // ✅ 관리자 모드 및 다크모드 부분 (기존 유지)
+  let isAdminUnlocked = false;
+  function updateAdminPanel(){
+    let html = `<p style="margin:0 0 10px;font-weight:bold;">⚙️ 관리자 모드</p>`;
+    html += `<button id="modeToggle">${document.body.classList.contains("dark") ? "☀️ 라이트모드로 전환" : "🌙 다크모드로 전환"}</button>`;
+    html += `<p style="margin:10px 0 6px;font-weight:bold;">📊 감정별 클릭 현황</p>`;
+    for (const [emotion,count] of Object.entries(counts)){
+      html += `<div style="font-size:14px;margin:3px 0;">${emotion} : ${count}회</div>`;
+    }
+    html += `<button id="resetCounts" style="margin-top:10px;background:#d9534f;color:#fff;">🔄 카운트 초기화</button>`;
+    html += `<button id="closeAdmin">닫기</button>`;
+    adminPanel.innerHTML = html;
+
+    adminPanel.querySelector("#modeToggle").addEventListener("click", toggleMode);
+    adminPanel.querySelector("#resetCounts").addEventListener("click", resetCounts);
+    adminPanel.querySelector("#closeAdmin").addEventListener("click", ()=>adminPanel.classList.remove("show"));
+  }
+
+  function apply(mode){
+    if (mode === "dark") {
+      document.body.classList.add("dark");
+      localStorage.setItem("theme","dark");
+    } else {
+      document.body.classList.remove("dark");
+      localStorage.setItem("theme","light");
+    }
+    updateAdminPanel();
+  }
+
+  const saved = localStorage.getItem("theme");
+  if (saved) apply(saved);
+
+  function toggleMode(){
+    const next = document.body.classList.contains("dark") ? "light" : "dark";
+    apply(next);
+  }
+
+  adminBtn.addEventListener("click", ()=> {
+    if (!isAdminUnlocked) {
+      const pwd = prompt("관리자 비밀번호를 입력하세요:");
+      if (pwd !== "1234") { alert("비밀번호가 올바르지 않습니다."); return; }
+      isAdminUnlocked = true;
+    }
+    adminPanel.classList.toggle("show");
+    updateAdminPanel();
+  });
+
+  function resetCounts(){
+    if(confirm("정말 모든 감정 카운트를 초기화하시겠습니까?")){
+      counts = {};
+      emotionList.forEach(e=>counts[e]=0);
+      localStorage.setItem("emotionCounts", JSON.stringify(counts));
+      updateAdminPanel();
+    }
+  }
+
+  window.incrementEmotionCount = function(emotion){
+    counts[emotion] = (counts[emotion]||0)+1;
+    localStorage.setItem("emotionCounts", JSON.stringify(counts));
+  };
+})();
+</script>
+  <!-- ✅ 기존 AI 기능 그대로 유지 -->
+  <script>
+const API_BASE = "https://bookcat-backend-rust.vercel.app";
+
+async function getComfortMessageDirect(emotion) {
+  const res = await fetch(`${API_BASE}/api/comfort`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ emotion }),
+  });
+
+  if (!res.ok) {
+    console.error("comfort API error:", res.status);
+    throw new Error("comfort API error");
+  }
+
+  const data = await res.json();
+  return data.comfort;
+}
+
+
+  let books = [];
+  let isProcessing = false;
+  let idleTimer = null;
+  let idleArmed = false;
+  const resultDiv = document.getElementById("result");
+  const catWait = document.getElementById("cat-wait");
+  const emotionContainer = document.getElementById("emotions");
+
+  // ✅ 부드러운 스크롤 함수
+  function smoothScrollToBottom() {
+    window.scrollTo({
+      top: document.body.scrollHeight,
+      behavior: "smooth"
+    });
+  }
+
+  fetch('books.json')
+    .then(r => r.json())
+    .then(d => books = d)
+    .catch(() => resultDiv.innerHTML = "<p>데이터를 불러오지 못했습니다.</p>");
+
+// ✅ 감정 버튼 + 감정 다시 뽑기 버튼 모두 제어 (새 함수, 밖에 위치!)
+function disableAllControls(state) {
+  // 감정 버튼 전체 비활성화/활성화
+  document.querySelectorAll(".emotion-btn").forEach(b => {
+    b.disabled = state;
+    // ✅ 클래스 강제 토글 (비활성화 시 불투명 효과 확실히 적용)
+    if (state) b.classList.add("disabled");
+    else b.classList.remove("disabled");
+  });
+
+  // 감정 다시 뽑기 버튼도 함께 제어
+  const refresh = document.getElementById("refreshEmotions");
+  refresh.disabled = state;
+  refresh.style.opacity = state ? "0.5" : "1";
+  refresh.style.cursor = state ? "not-allowed" : "pointer";
+}
+  function resetToIdle() {
+    document.body.style.opacity = "0";
+    setTimeout(() => {
+      resultDiv.innerHTML = "";
+      catWait.classList.add("show");
+      window.scrollTo({ top: 0 });
+      document.body.style.opacity = "1";
+      cancelIdleTimer();
+    }, 800);
+  }
+
+  function startIdleTimer() {
+    cancelIdleTimer();
+    idleArmed = true;
+    idleTimer = setTimeout(resetToIdle, 5000);
+  }
+
+  function resetIdleTimer() {
+    if (!idleArmed) return;
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(resetToIdle, 5000);
+  }
+
+  function cancelIdleTimer() {
+    idleArmed = false;
+    clearTimeout(idleTimer);
+    idleTimer = null;
+  }
+
+  document.addEventListener("click", resetIdleTimer, { passive: true });
+  document.addEventListener("touchstart", resetIdleTimer, { passive: true });
+
+  async function getComfortMessage(emotion) {
+    return getComfortMessageDirect(emotion);
+  }
+
+  function typeEffect(element, text, baseSpeed = 30, callback) {
+    text = text.trimStart();
+    let i = 0;
+    element.textContent = "";
+    function typeNext() {
+      if (i < text.length) {
+        const char = text.charAt(i);
+        element.textContent += char;
+        i++;
+        let delay = baseSpeed + Math.random() * 20;
+        if (/[.!?]/.test(char)) delay = 350 + Math.random() * 250;
+        setTimeout(typeNext, delay);
+      } else if (callback) callback();
+    }
+    typeNext();
+  }
+
+emotionContainer.addEventListener("click", async (e) => {
+  const btn = e.target.closest(".emotion-btn");
+  if (!btn || btn.disabled) return;
+
+  if (isProcessing) return;
+  isProcessing = true;
+  disableAllControls(true);  // ✅ 전체 비활성화
+  catWait.classList.remove("show");
+  cancelIdleTimer();
+
+  const emotion = btn.dataset.emotion;
+  incrementEmotionCount(emotion);
+  resultDiv.innerHTML = "";
+
+  const catThinking = document.createElement("img");
+  catThinking.src = "mannyang2.gif";
+  catThinking.className = "cat-img fade-in";
+  resultDiv.appendChild(catThinking);
+  setTimeout(() => {
+    catThinking.classList.add("show");
+    smoothScrollToBottom();
+  }, 100);
+
+  const comfortEl = document.createElement("div");
+  comfortEl.className = "comfort thinking";
+  comfortEl.textContent = "💭 책냥이가 당신의 마음을 헤아리고 있습니다";
+  resultDiv.appendChild(comfortEl);
+  setTimeout(() => {
+    comfortEl.classList.add("show");
+    smoothScrollToBottom();
+  }, 100);
+
+  try {
+    const comfort = await getComfortMessage(emotion);
+    catThinking.classList.remove("show");
+    comfortEl.remove();
+
+    setTimeout(() => {
+      catThinking.remove();
+      const empathyImg = document.createElement("img");
+      empathyImg.src = "mannyang3.gif";
+      empathyImg.className = "cat-empathy fade-in";
+      resultDiv.appendChild(empathyImg);
+      setTimeout(() => {
+        empathyImg.classList.add("show");
+        smoothScrollToBottom();
+      }, 100);
+
+      setTimeout(() => {
+        comfortEl.classList.remove("thinking");
+        comfortEl.classList.add("show");
+        resultDiv.appendChild(comfortEl);
+        typeEffect(comfortEl, comfort, 30, () => {
+          if (emotion === "슬픔" && Math.random() < 0.3) {
+            const popup = document.getElementById("popup");
+            popup.classList.add("show");
+            setTimeout(() => popup.classList.remove("show"), 5000);
+            popup.addEventListener("click", e => {
+              if (e.target.id === "popup") e.target.classList.remove("show");
+            });
+          }
+
+          smoothScrollToBottom();
+
+          const filtered = books.filter(b => b.emotion_tags.includes(emotion));
+          if (!filtered.length) {
+            const noBook = document.createElement("p");
+            noBook.textContent = "해당 감정에 맞는 책이 없습니다.";
+            resultDiv.appendChild(noBook);
+            smoothScrollToBottom();
+            disableAllControls(false);
+            isProcessing = false;
+            return;
+          }
+
+          const msgTop = document.createElement("div");
+          msgTop.className = "recommend-msg-top";
+          msgTop.textContent = "💛 그런 당신에게 이 책을 추천해드리고 싶어요 💛";
+          resultDiv.appendChild(msgTop);
+          setTimeout(() => {
+            msgTop.classList.add("show");
+            smoothScrollToBottom();
+          }, 500);
+
+          const randomBook = filtered[Math.floor(Math.random() * filtered.length)];
+          const card = document.createElement("div");
+          card.className = "book-card";
+          card.innerHTML = `
+            <div class="book-title">${randomBook.title}</div>
+            <div class="book-author">${randomBook.author}</div>
+            <div class="book-rec">${randomBook.recommendation}</div>
+          `;
+          resultDiv.appendChild(card);
+          setTimeout(() => {
+            card.classList.add("show");
+            smoothScrollToBottom();
+          }, 1200);
+
+          const catComplete = document.createElement("img");
+          catComplete.src = "mannyang4.gif";
+          catComplete.className = "cat-img fade-in";
+          resultDiv.appendChild(catComplete);
+          setTimeout(() => {
+            catComplete.classList.add("show");
+            smoothScrollToBottom();
+          }, 2000);
+
+          const msgBottom = document.createElement("div");
+          msgBottom.className = "recommend-msg-bottom";
+          msgBottom.innerHTML = `
+            아래 서가에서 찾아보세요.
+            <svg class="arrow-down" viewBox="0 0 24 24">
+              <defs>
+                <linearGradient id="grad" x1="0%" y1="0%" x2="0%" y2="100%">
+                  <stop offset="0%" style="stop-color:#06b6d4"/>
+                  <stop offset="100%" style="stop-color:#3b82f6"/>
+                </linearGradient>
+              </defs>
+              <path d="M12 4v16m0 0l-6-6m6 6l6-6"
+                stroke="url(#grad)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+            </svg>
+          `;
+          resultDiv.appendChild(msgBottom);
+          setTimeout(() => {
+            msgBottom.classList.add("show");
+            smoothScrollToBottom();
+            disableAllControls(false);
+            isProcessing = false;
+            setTimeout(() => startIdleTimer(), 1000);
+          }, 2800);
+        });
+      }, 200);
+    }, 600);
+  } catch (e) {
+    console.error(e);
+    const errEl = document.createElement("div");
+    errEl.className = "comfort show";
+    errEl.textContent = "위로글을 불러오지 못했습니다. 😢 (키/네트워크 확인)";
+    resultDiv.appendChild(errEl);
+    smoothScrollToBottom();
+    catThinking.remove();
+    disableAllControls(false);
+    isProcessing = false;
+  }  // ← try-catch 블록 닫힘
+});  // ← addEventListener 닫힘
+</script>
+</body>
+</html>
+
+
